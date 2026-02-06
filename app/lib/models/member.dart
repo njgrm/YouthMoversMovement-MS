@@ -46,6 +46,10 @@ class MemberStats {
 ///
 /// Members are the youth participants in the movement.
 /// They DO NOT have login accounts - they are data records only.
+///
+/// A member can have TWO categories:
+/// - [generalCategoryId]: A general category (no prefix, e.g., "A" for resident watchers)
+/// - [schoolCategoryId]: A school-specific category (with prefix, e.g., "CHMSU-A. A")
 class Member {
   final String id;
   final String firstName;
@@ -54,11 +58,24 @@ class Member {
   /// School or institution name (optional)
   final String? school;
 
-  /// Category ID for grouping (nullable/optional)
-  final String? categoryId;
+  /// General category ID (categories without prefix, e.g., "A", "B")
+  /// Represents the member's general status across all fellowships
+  final String? generalCategoryId;
+
+  /// School-specific category ID (categories with prefix, e.g., "CHMSU-A. A")
+  /// Represents the member's status at their specific school fellowship
+  final String? schoolCategoryId;
 
   /// Profile photo URL stored in Firebase Storage (optional)
   final String? photoUrl;
+
+  /// Last attendance date for tracking activity
+  final DateTime? lastAttended;
+
+  /// Flag to manually override inactive status display
+  /// When true, shows red text regardless of lastAttended date
+  /// When false, uses automatic calculation based on lastAttended
+  final bool? manualInactiveOverride;
 
   /// Attendance statistics (placeholder for Phase 3)
   final MemberStats? stats;
@@ -71,8 +88,11 @@ class Member {
     required this.firstName,
     required this.lastName,
     this.school,
-    this.categoryId,
+    this.generalCategoryId,
+    this.schoolCategoryId,
     this.photoUrl,
+    this.lastAttended,
+    this.manualInactiveOverride,
     this.stats,
     required this.createdAt,
     this.updatedAt,
@@ -88,6 +108,37 @@ class Member {
     return '$first$last';
   }
 
+  /// Returns true if member has any category assigned.
+  bool get hasAnyCategory =>
+      generalCategoryId != null || schoolCategoryId != null;
+
+  /// Returns list of all category IDs for this member.
+  List<String> get allCategoryIds => [
+    if (generalCategoryId != null) generalCategoryId!,
+    if (schoolCategoryId != null) schoolCategoryId!,
+  ];
+
+  /// Returns true if the member is considered long-term inactive.
+  ///
+  /// A member is inactive if:
+  /// 1. [manualInactiveOverride] is explicitly set to true, OR
+  /// 2. [lastAttended] is not null AND it has been more than 365 days.
+  ///
+  /// If [manualInactiveOverride] is false, always returns false (manual correction).
+  bool get isLongTermInactive {
+    // Manual override takes precedence
+    if (manualInactiveOverride != null) {
+      return manualInactiveOverride!;
+    }
+
+    // Automatic calculation based on lastAttended
+    if (lastAttended == null) return false;
+    final daysSinceLastAttendance = DateTime.now()
+        .difference(lastAttended!)
+        .inDays;
+    return daysSinceLastAttendance > 365;
+  }
+
   /// Creates a Member from a Firestore document snapshot.
   factory Member.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data()!;
@@ -96,8 +147,11 @@ class Member {
       firstName: data['firstName'] as String? ?? '',
       lastName: data['lastName'] as String? ?? '',
       school: data['school'] as String?,
-      categoryId: data['categoryId'] as String?,
+      generalCategoryId: data['generalCategoryId'] as String?,
+      schoolCategoryId: data['schoolCategoryId'] as String?,
       photoUrl: data['photoUrl'] as String?,
+      lastAttended: (data['lastAttended'] as Timestamp?)?.toDate(),
+      manualInactiveOverride: data['manualInactiveOverride'] as bool?,
       stats: MemberStats.fromMap(data['stats'] as Map<String, dynamic>?),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
@@ -110,8 +164,13 @@ class Member {
       'firstName': firstName,
       'lastName': lastName,
       'school': school,
-      'categoryId': categoryId,
+      'generalCategoryId': generalCategoryId,
+      'schoolCategoryId': schoolCategoryId,
       'photoUrl': photoUrl,
+      'lastAttended': lastAttended != null
+          ? Timestamp.fromDate(lastAttended!)
+          : null,
+      'manualInactiveOverride': manualInactiveOverride,
       'stats': stats?.toMap(),
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
@@ -124,8 +183,11 @@ class Member {
     String? firstName,
     String? lastName,
     String? school,
-    String? categoryId,
+    String? generalCategoryId,
+    String? schoolCategoryId,
     String? photoUrl,
+    DateTime? lastAttended,
+    bool? manualInactiveOverride,
     MemberStats? stats,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -135,23 +197,30 @@ class Member {
       firstName: firstName ?? this.firstName,
       lastName: lastName ?? this.lastName,
       school: school ?? this.school,
-      categoryId: categoryId ?? this.categoryId,
+      generalCategoryId: generalCategoryId ?? this.generalCategoryId,
+      schoolCategoryId: schoolCategoryId ?? this.schoolCategoryId,
       photoUrl: photoUrl ?? this.photoUrl,
+      lastAttended: lastAttended ?? this.lastAttended,
+      manualInactiveOverride:
+          manualInactiveOverride ?? this.manualInactiveOverride,
       stats: stats ?? this.stats,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
-  /// Creates a copy with category cleared (set to null)
-  Member clearCategory() {
+  /// Creates a copy with all categories cleared (set to null)
+  Member clearCategories() {
     return Member(
       id: id,
       firstName: firstName,
       lastName: lastName,
       school: school,
-      categoryId: null,
+      generalCategoryId: null,
+      schoolCategoryId: null,
       photoUrl: photoUrl,
+      lastAttended: lastAttended,
+      manualInactiveOverride: manualInactiveOverride,
       stats: stats,
       createdAt: createdAt,
       updatedAt: updatedAt,

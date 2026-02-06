@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// App theme configuration for YMM-MS.
-/// 
+///
 /// Primary Color: #070908 (Dark/Black)
 /// Secondary/Background: #fefefe (Off-white)
 class AppTheme {
@@ -17,7 +17,7 @@ class AppTheme {
   static const Color errorColor = Color(0xFFB00020);
   static const Color successColor = Color(0xFF4CAF50);
   static const Color warningColor = Color(0xFFFFC107);
-  
+
   // Text colors
   static const Color textPrimary = Color(0xFF070908);
   static const Color textSecondary = Color(0xFF666666);
@@ -53,12 +53,14 @@ class AppTheme {
         onError: textOnPrimary,
       ),
       scaffoldBackgroundColor: backgroundColor,
-      
+
       // AppBar theme
       appBarTheme: AppBarTheme(
         backgroundColor: backgroundColor,
         foregroundColor: textPrimary,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
         centerTitle: true,
         titleTextStyle: GoogleFonts.poppins(
           fontSize: 18,
@@ -228,18 +230,9 @@ class AppTheme {
           borderRadius: BorderRadius.circular(radiusMedium),
           borderSide: const BorderSide(color: errorColor, width: 1.5),
         ),
-        labelStyle: GoogleFonts.poppins(
-          fontSize: 14,
-          color: textSecondary,
-        ),
-        hintStyle: GoogleFonts.poppins(
-          fontSize: 14,
-          color: textLight,
-        ),
-        errorStyle: GoogleFonts.poppins(
-          fontSize: 12,
-          color: errorColor,
-        ),
+        labelStyle: GoogleFonts.poppins(fontSize: 14, color: textSecondary),
+        hintStyle: GoogleFonts.poppins(fontSize: 14, color: textLight),
+        errorStyle: GoogleFonts.poppins(fontSize: 12, color: errorColor),
       ),
 
       // Card theme
@@ -253,10 +246,7 @@ class AppTheme {
       ),
 
       // Icon theme
-      iconTheme: const IconThemeData(
-        color: textPrimary,
-        size: 24,
-      ),
+      iconTheme: const IconThemeData(color: textPrimary, size: 24),
 
       // Floating action button theme
       floatingActionButtonTheme: const FloatingActionButtonThemeData(

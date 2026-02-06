@@ -5,16 +5,393 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-02-04 23:45
+
+### Improved - Past Event Editing & Members Filter Layout
+
+#### Event Report Screen (`lib/screens/events/event_report_screen.dart`)
+
+- **Edit Mode for Past Events**: Admins can now edit attendance records for past events
+  - Toggle edit mode via Edit button in AppBar (admin only)
+  - Orange banner indicates when in edit mode
+  - Tap member rows to toggle present/absent status
+  - Visual feedback: checkbox icons in edit mode, status badges normally
+  - `_toggleAttendance()` method creates/updates attendance records in Firestore
+
+#### Events Screen (`lib/screens/events/events_screen.dart`)
+
+- **History Tab Edit Options**: Past events now show editing capabilities for admins
+  - "Edit Attendance" option in popup menu for past events
+  - "Edit Records" button alongside "View Report" for quick access
+  - Navigates to event report in edit mode
+
+#### Members List Screen (`lib/screens/members/members_list_screen.dart`)
+
+- **Responsive Sort/Filter Layout**:
+  - **Phone (< 600px)**: Sorting dropdowns on first row, filters wrap on second row below
+  - **Tablet (>= 600px)**: Sorting aligned left, filters aligned right on same row
+  - Uses `LayoutBuilder` for responsive breakpoint detection
+  - Cleaner visual separation between sorting and filtering controls
+
+## [0.7.2] - 2026-02-04 23:15
+
+### Improved - Members List Responsiveness & Category Filter UX
+
+#### Members List Screen (`lib/screens/members/members_list_screen.dart`)
+
+- **Responsive Filter Bar**: Changed from `SingleChildScrollView` to `Wrap` layout
+  - Filters now wrap to multiple rows on smaller phone screens
+  - All filter options visible without horizontal scrolling
+- **Category Filter Preview**: Filter buttons now show the selected category name
+  - Shows category value/fullTag when selected instead of just "General"/"School"
+  - Max width constraint (130px) with ellipsis for long names
+- **Category Descriptions in Dropdown**: 
+  - Each category option shows description below the name
+  - Description truncated with ellipsis if too long (single line)
+  - Popup menu constrained to 280px max width for readability
+- **Compact Inactive Filter**: Replaced `FilterChip` with custom compact button
+  - Shorter label "Inactive" instead of "Inactive Only"
+  - Consistent styling with other filter buttons
+
+#### Main Scaffold (`lib/screens/shell/main_scaffold.dart`)
+
+- **NavigationRail Logo**: Replaced "YMM" text placeholder with actual logo PNG
+  - Uses `assets/YMMLogo.png` with `ClipRRect` for rounded corners
+  - Proper 48x48 sizing with cover fit
+
+## [0.7.1] - 2026-02-04 22:30
+
+### Enhanced - Members List Sorting & Filtering
+
+#### Member Repository (`lib/repositories/member_repository.dart`)
+
+- **MemberSortField Enum**: Sort by `firstName`, `lastName`, `school`, `createdAt`, `lastAttended`
+- **SortDirection Enum**: `ascending`, `descending`
+- **MemberSortOption Class**: Encapsulates sort field and direction with copyWith support
+- **MemberFilterOption Class**: Filter by general category, school category, or inactive status
+  - `hasActiveFilters` getter to check if any filters are applied
+  - `copyWith()` with clear flags for individual filter removal
+  - `clear()` method to reset all filters
+- **State Providers**:
+  - `memberSortOptionProvider`: Default sort by first name ascending (alphabetical)
+  - `memberFilterOptionProvider`: Default no filters
+- **Helper Functions**:
+  - `_sortMembers()`: Applies sorting to member list
+  - `_filterMembers()`: Applies category and status filters
+- **Updated `filteredMembersProvider`**: Now applies search, filter, AND sort in sequence
+
+#### Members List Screen (`lib/screens/members/members_list_screen.dart`)
+
+- **MemberSortFieldExtension**: Added `displayName` and `icon` getters for UI
+- **Sort/Filter Bar Widget** (`_buildSortFilterBar`):
+  - Positioned below search bar
+  - Horizontal scrollable row for mobile responsiveness
+  - Visual divider between sort and filter options
+- **Sort Controls**:
+  - `_buildSortDropdown()`: Dropdown to select sort field with icons
+  - `_buildSortDirectionToggle()`: Toggle button for Asc/Desc with arrow icons
+- **Filter Controls** (`_buildFilterChips`):
+  - General Category dropdown filter (for categories without prefix)
+  - School Category dropdown filter (for categories with prefix)
+  - "Inactive Only" filter chip toggle
+- **Category Filter Button** (`_buildCategoryFilterButton`):
+  - PopupMenuButton with category list
+  - Visual highlight when filter is active
+  - "All" option to clear filter
+- **Active Filters Display** (`_buildActiveFilters`):
+  - Shows removable chips for each active filter
+  - "Clear All" button to reset all filters at once
+- **Active Filter Chip** (`_buildActiveFilterChip`):
+  - Compact chip with icon, label, and delete button
+
+## [0.7.0] - 2026-02-04 18:00
+
+### Added - Phase 3: Events & Attendance System
+
+#### Event Model (`lib/models/event.dart`)
+
+- **Event Class**: Complete event model with:
+  - `id`, `title`, `description`, `type` (enum)
+  - `startTime`, `endTime` (DateTime)
+  - `createdAt`, `createdBy` for audit
+  - `isCompleted` getter: Returns true 2 hours after endTime
+  - `isOngoing` getter: Returns true if currently happening
+  - `isUpcoming` getter: Returns true if not started yet
+- **EventType Enum**: `fellowship`, `event`, `outreach`, `training`, `meeting`, `other`
+  - Each type has `value`, `label`, and `emoji`
+
+#### Attendance Model (`lib/models/attendance.dart`)
+
+- **AttendanceRecord Class**: Record for member presence at event
+- **AttendanceStatus Enum**: `present`, `unmarked`, `absent`
+- **Implicit Absent Strategy**:
+  - Record EXISTS = Member is PRESENT
+  - No record + event incomplete = UNMARKED
+  - No record + event complete = ABSENT (auto-absent)
+
+#### Event Repository (`lib/repositories/event_repository.dart`)
+
+- CRUD operations for events collection
+- Providers: `allEventsProvider`, `upcomingEventsProvider`, `pastEventsProvider`, `eventByIdProvider`
+- Firestore queries with proper indexing
+
+#### Attendance Repository (`lib/repositories/attendance_repository.dart`)
+
+- `markPresent()`: Creates attendance record with composite ID
+- `markAbsent()`: Deletes attendance record (implicit absent)
+- `toggleAttendance()`: Toggle with return value
+- `streamEventAttendance()`: Real-time set of present member IDs
+- `streamEventAttendanceCount()`: Real-time count
+
+#### Events Screen (`lib/screens/events/events_screen.dart`)
+
+- Embedded in MainScaffold navigation
+- **Tab View**:
+  - Upcoming: Events with `endTime > now`
+  - History: Events with `endTime <= now`
+- **Event Cards** with:
+  - Type badge with emoji and color
+  - LIVE indicator for ongoing events
+  - Attendance count badge
+  - Date/time display
+  - Edit/Delete menu
+  - Action buttons: "Take Attendance" / "View Report"
+- **FAB**: Create new event
+
+#### Event Form Dialog (`lib/screens/events/event_form_dialog.dart`)
+
+- Create/Edit event dialog
+- Fields: Title, Description, Event Type
+- Date picker and dual time pickers (start/end)
+- Auto-adjusts end time when start time changes
+- Validation for time ordering
+
+#### Attendance Taking Screen (`lib/screens/events/attendance_taking_screen.dart`)
+
+- **Header**: Event title, date, live present counter
+- **Filters**:
+  - Search bar for member names
+  - School prefix chips for quick filtering
+- **Member List**:
+  - All active members shown
+  - Avatar with presence indicator
+  - Name with school category tag
+  - Toggle switch for presence
+- **Optimistic UI**: Immediate visual feedback with background Firestore sync
+- **Error Handling**: Reverts on failure with snackbar
+
+#### Event Report Screen (`lib/screens/events/event_report_screen.dart`)
+
+- **Statistics Card**:
+  - Event completion status badge
+  - Present / Absent / Rate counters
+  - Visual progress bar
+- **Tab View**: All / Present / Absent
+- **Member List**:
+  - Status indicator (checkmark/X/clock)
+  - Color-coded avatar backgrounds
+  - Status badge (Present/Absent/Unmarked)
+  - Absent members shown in red when event completed
+
+#### Router Updates (`lib/router/app_router.dart`)
+
+- Added routes:
+  - `/events` - Events list screen
+  - `/events/:eventId/attendance` - Attendance taking
+  - `/events/:eventId/report` - Event report
+
+#### MemberFormDialog Enhancement
+
+- **Description Preview**: Dropdown items now show category description (1-line ellipsed)
+- Applies to both General and School category dropdowns
+
+### Firestore Rules Update Required
+
+Add to your Firestore rules:
+```javascript
+// 4. ATTENDANCE COLLECTION
+match /attendance/{attendanceId} {
+  allow read, write: if isMonitor();
+}
+
+// 5. EVENTS COLLECTION
+match /events/{eventId} {
+  allow read, write: if isMonitor();
+}
+```
+
+---
+
+## [0.6.2] - 2026-02-04 17:00
+
+### Fixed - Category Board Responsiveness & Admin Categories Organization
+
+#### Category Board Phone Responsiveness
+
+- **Fixed AppBar Overflow**: Title no longer ellipses on phone screens
+- **Phone Controls Bar**: View mode toggle and school filter moved below AppBar on phones
+  - Horizontal scrollable chip list for school prefix filter
+  - Member count badge (visible/total) shown inline
+  - Clean dark themed design matching AppBar
+- **Tablet Layout Preserved**: Controls remain in AppBar on tablets (600px+ width)
+
+#### Admin Categories Tab Organization
+
+- **Grouped Layout**: Categories now organized into "School Categories" and "General Categories" sections
+- **Section Headers**: Styled headers with icons, titles, and count badges
+  - School section: School icon with amber accent color
+  - General section: Public icon with blue accent color
+- **Consistent Styling**: Card colors match their section theme
+- **Sorting**: Categories sorted alphabetically within each section
+
+---
+
+## [0.6.1] - 2026-02-04 16:00
+
+### Added - Category Board Enhancements & UI Improvements
+
+#### MemberFormDialog Improvements
+
+- **Fixed Dropdown Overflow**: Removed category description from inside dropdown items to prevent pixel overflow
+- **Grouped School Categories**: School category dropdown now groups items by prefix with section headers
+- **Description Display**: Category description now shown below dropdown when selected (instead of inside)
+- **Better Selected Item Display**: Uses `selectedItemBuilder` for cleaner selected state display
+
+#### Category Board Major Enhancements
+
+- **View Mode Toggle**: Switch between "General" and "School" category views
+  - General mode: Groups members by their `generalCategoryId`
+  - School mode: Groups members by their `schoolCategoryId` with optional prefix filter
+- **Category Descriptions**: Column headers now display the category description
+- **Cross-Category Tags**: Member cards show the "other" category tag
+  - In General view: Shows school category tag if assigned
+  - In School view: Shows general category tag if assigned
+- **Uncategorized Members Section**:
+  - Orange banner shows count of members without any category
+  - Tap banner to view list of uncategorized members
+  - Each card has "Assign" button to quickly add categories
+  - Shows success message when all members have at least one category
+
+#### New Providers (category_board_providers.dart)
+
+- `boardViewModeProvider`: State for General vs School view mode
+- `uncategorizedMembersProvider`: List of members without any categories
+- `uncategorizedMemberCountProvider`: Count of uncategorized members
+- `totalMemberCountProvider`: Total count of all members
+
+---
+
+## [0.6.0] - 2026-02-04 14:30
+
+### Added - Dual Category System & Category Manager Improvements
+
+#### Dual Category Support
+
+- **Member Model Breaking Change**: Members can now have TWO categories simultaneously:
+  - `generalCategoryId`: For global roles (categories WITHOUT prefix, e.g., "A" for Resident Watchers)
+  - `schoolCategoryId`: For fellowship-specific roles (categories WITH prefix, e.g., "CHMSU-A. A")
+- **Backward Compatibility Note**: Existing `categoryId` field replaced with dual fields. Database migration may be required.
+- **New Member Model Helpers**:
+  - `bool get hasAnyCategory` - Returns true if member has either category assigned
+  - `List<String> get allCategoryIds` - Returns list of all assigned category IDs
+  - `Member clearCategories()` - Clears both category fields
+
+#### Category Manager Enhancements
+
+- **Search Bar**: Filter categories by value, prefix, description, or fullTag
+- **Grouped Layout**: Categories grouped by prefix (school categories first, then general)
+- **Dynamic Icons**:
+  - School categories: School icon with hash-based prefix color
+  - General categories: Globe icon with grey color
+- **Section Headers**: Show prefix name and category count per group
+- **Info Card**: Explains the difference between general and school categories
+
+#### UI Updates Across All Screens
+
+- **MemberFormDialog**: Two separate dropdowns for General and School category selection
+- **MemberProfileScreen**: Displays both category chips with distinct styling
+- **MembersListScreen**: Shows both category chips in list items
+- **CategoryOverviewScreen**: Updated for dual category support
+- **Board Providers**: Enhanced grouping logic:
+  - With prefix filter: Uses schoolCategoryId only
+  - Without filter (All): Prefers schoolCategoryId, falls back to generalCategoryId
+
+### Changed
+
+- `MemberRepository.createMember()` now takes `generalCategoryId` and `schoolCategoryId`
+- `MemberRepository.updateMember()` now takes both category fields
+- `MemberRepository.updateMemberCategory()` renamed to `updateMemberCategories()`
+- `MemberRepository.getMemberCountByCategory()` now checks both category fields
+
+---
+
+## [0.5.0] - 2026-02-04 10:00
+
+### Added - Category Visualization Layer (Kanban Board)
+
+#### Member Model Updates
+
+- Added `DateTime? lastAttended` field for tracking last attendance date
+- Added `bool? manualInactiveOverride` field for manual inactive status control
+- Added `bool get isLongTermInactive` getter:
+  - Returns true if `manualInactiveOverride` is explicitly true
+  - Returns true if `lastAttended` is more than 365 days ago
+  - Returns false if `manualInactiveOverride` is explicitly false (manual correction)
+  - Defaults to automatic calculation if no override is set
+
+#### Category Board Providers (`lib/providers/category_board_providers.dart`)
+
+- `categoryBoardFilterProvider` - State provider for selected school prefix filter
+- `uniquePrefixesProvider` - Extracts unique prefixes from categories for filter dropdown
+- `membersGroupedByCategoryProvider` - Groups members into 5 category columns (A-E)
+- `CategoryColumn` class - Data model for a board column with category and members
+- `visibleMemberCountProvider` - Total count of visible members
+
+#### CategoryOverviewScreen (`lib/screens/members/category_overview_screen.dart`)
+
+- **Kanban-style visualization** of members grouped by category (A-E)
+- **Responsive layouts:**
+  - Phone (width < 600): TabController with 5 swipeable tabs
+  - Tablet (width >= 600): Horizontal Row with 5 columns
+- **School prefix filter** dropdown in AppBar:
+  - "All Schools" option shows all members
+  - Filter by specific school prefix (e.g., 'CHMSU-A', 'BCNHS')
+- **Category column headers** with color coding:
+  - A: Blue, B: Green, C: Orange, D: Purple, E: Teal
+- **Member count** displayed in headers and tab labels
+- **Empty state** for columns with no members
+
+#### MemberCard Widget (in CategoryOverviewScreen)
+
+- Compact card showing member photo or initials avatar
+- Member name with **red text (#E53935)** if `isLongTermInactive`
+- Warning icon for inactive members
+- School prefix chip (only when "All Schools" filter is active)
+- Popup menu with:
+  - "Mark as Active/Inactive" toggle for manual override
+  - "View Profile" navigation option
+
+#### Navigation Updates
+
+- Added `/members/board` route for CategoryOverviewScreen
+- Added `/members/:memberId` route for MemberProfileScreen
+- Added Kanban board icon button next to search bar in MembersListScreen
+- Updated MembersListScreen to use go_router for navigation
+
+---
+
 ## [0.4.0] - 2026-02-03 17:00
 
 ### Added
 
 #### App Icon Configuration
+
 - Added `flutter_launcher_icons` package to generate proper app icons from YMMLogo.png
 - Configured for both Android and iOS with adaptive icon support
 - Configured adaptive icon background: #070908 (primary color)
 
 #### Category Description Display
+
 - Category dropdown now shows description below the fullTag for better context
 - Member profile screen now shows category description below the tag chip
 

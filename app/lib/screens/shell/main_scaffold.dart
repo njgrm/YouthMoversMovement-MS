@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/adaptive_modal.dart';
 import '../../models/app_user.dart';
 import '../../repositories/auth_repository.dart';
+import '../../services/connectivity_service.dart';
 import '../admin/admin_console_screen.dart';
 import '../events/events_screen.dart';
 import '../members/members_list_screen.dart';
@@ -113,21 +118,44 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
   /// Builds the phone layout with BottomNavigationBar.
   Widget _buildPhoneLayout(AppUser? user, List<NavDestination> destinations) {
-    return Scaffold(
-      appBar: _buildAppBar(user),
-      body: destinations[_selectedIndex].screen,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: _onDestinationSelected,
-        destinations: destinations
-            .map(
-              (dest) => NavigationDestination(
-                icon: Icon(dest.icon),
-                selectedIcon: Icon(dest.selectedIcon),
-                label: dest.label,
-              ),
-            )
-            .toList(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        // Show confirmation to exit app
+        final shouldExit = await showExitConfirmation(context);
+        if (shouldExit && mounted) {
+          // Exit app
+          if (Platform.isAndroid) {
+            SystemNavigator.pop();
+          } else if (Platform.isIOS) {
+            exit(0);
+          }
+        }
+      },
+      child: Scaffold(
+        appBar: _buildAppBar(user),
+        body: Column(
+          children: [
+            // Offline banner
+            _OfflineBanner(),
+            // Main content
+            Expanded(child: destinations[_selectedIndex].screen),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: _onDestinationSelected,
+          destinations: destinations
+              .map(
+                (dest) => NavigationDestination(
+                  icon: Icon(dest.icon),
+                  selectedIcon: Icon(dest.selectedIcon),
+                  label: dest.label,
+                ),
+              )
+              .toList(),
+        ),
       ),
     );
   }
@@ -148,22 +176,13 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
               padding: const EdgeInsets.symmetric(
                 vertical: AppTheme.spacingMedium,
               ),
-              child: Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-                ),
-                child: const Center(
-                  child: Text(
-                    'YMM',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                child: Image.asset(
+                  'assets/YMMLogo.png',
+                  width: 120,
+                  height: 120,
+                  fit: BoxFit.cover,
                 ),
               ),
             ),
@@ -177,10 +196,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
                   child: IconButton(
                     icon: const Icon(Icons.logout),
                     tooltip: 'Sign Out',
-                    onPressed: () async {
-                      final authRepository = ref.read(authRepositoryProvider);
-                      await authRepository.signOut();
-                    },
+                    onPressed: () => _handleLogout(),
                   ),
                 ),
               ),
@@ -203,6 +219,8 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           Expanded(
             child: Column(
               children: [
+                // Offline banner
+                _OfflineBanner(),
                 // App Bar for tablet
                 _buildTabletAppBar(user),
 
@@ -216,14 +234,37 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     );
   }
 
+  /// Handles logout with confirmation dialog.
+  Future<void> _handleLogout() async {
+    final shouldLogout = await showLogoutConfirmation(context);
+    if (shouldLogout && mounted) {
+      final authRepository = ref.read(authRepositoryProvider);
+      await authRepository.signOut();
+    }
+  }
+
   /// Builds the app bar for phone layout.
   PreferredSizeWidget _buildAppBar(AppUser? user) {
     return AppBar(
-      title: const Text('YMM Management'),
+      titleSpacing: 0,
+      title: Row(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 16, right: 8),
+            child: Image.asset(
+              'assets/YMMLogo.png',
+              height: 32,
+              width: 32,
+              fit: BoxFit.contain,
+            ),
+          ),
+          const Text('YMM Management'),
+        ],
+      ),
       actions: [
         if (user != null)
           Padding(
-            padding: const EdgeInsets.only(right: 8.0),
+            padding: const EdgeInsets.only(left: 10.0, right: 10.0),
             child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -249,10 +290,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         IconButton(
           icon: const Icon(Icons.logout),
           tooltip: 'Sign Out',
-          onPressed: () async {
-            final authRepository = ref.read(authRepositoryProvider);
-            await authRepository.signOut();
-          },
+          onPressed: _handleLogout,
         ),
       ],
     );
@@ -266,7 +304,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
         border: Border(
-          bottom: BorderSide(color: Colors.grey.shade200, width: 1),
+          bottom: BorderSide(color: Colors.grey.shade300, width: 1),
         ),
       ),
       child: Row(
@@ -306,6 +344,79 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Banner that shows when the app is offline.
+/// Displays sync status and allows manual refresh.
+class _OfflineBanner extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final connectivityAsync = ref.watch(connectivityStatusProvider);
+
+    return connectivityAsync.when(
+      data: (status) {
+        if (status == ConnectivityStatus.online) {
+          return const SizedBox.shrink();
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          color: status == ConnectivityStatus.syncing
+              ? Colors.blue.shade100
+              : Colors.orange.shade100,
+          child: Row(
+            children: [
+              Icon(
+                status == ConnectivityStatus.syncing
+                    ? Icons.sync
+                    : Icons.cloud_off,
+                size: 18,
+                color: status == ConnectivityStatus.syncing
+                    ? Colors.blue.shade700
+                    : Colors.orange.shade700,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  status == ConnectivityStatus.syncing
+                      ? 'Syncing data...'
+                      : 'You\'re offline. Changes will sync when connected.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: status == ConnectivityStatus.syncing
+                        ? Colors.blue.shade700
+                        : Colors.orange.shade700,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (status == ConnectivityStatus.offline)
+                TextButton(
+                  onPressed: () {
+                    ref.read(connectivityServiceProvider).checkNow();
+                  },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                  ),
+                  child: Text(
+                    'Retry',
+                    style: TextStyle(
+                      color: Colors.orange.shade800,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
     );
   }
 }

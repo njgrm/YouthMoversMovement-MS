@@ -31,7 +31,9 @@ class SplashScreen extends StatelessWidget {
                     height: 150,
                     decoration: BoxDecoration(
                       color: AppTheme.primaryColor,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusXLarge),
+                      borderRadius: BorderRadius.circular(
+                        AppTheme.radiusXLarge,
+                      ),
                     ),
                     child: const Center(
                       child: Text(
@@ -52,17 +54,17 @@ class SplashScreen extends StatelessWidget {
             // App Name
             Text(
               'Youth Movers Movement',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppTheme.spacingSmall),
             Text(
               'Management System',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: AppTheme.textSecondary,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(color: AppTheme.textSecondary),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppTheme.spacingXLarge * 2),

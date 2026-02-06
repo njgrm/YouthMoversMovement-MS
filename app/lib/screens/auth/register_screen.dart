@@ -7,7 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../repositories/auth_repository.dart';
 
 /// Registration screen for YMM-MS.
-/// 
+///
 /// Allows new users to create an account.
 /// Upon registration, the user's status is set to 'pending' automatically.
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -23,7 +23,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  
+
   bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -98,7 +98,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         password: _passwordController.text,
         displayName: _displayNameController.text,
       );
-      
+
       // Show success message
       if (mounted) {
         _showSuccessSnackBar(
@@ -108,11 +108,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       }
     } on AuthException catch (e) {
       if (mounted) {
-        _showErrorSnackBar(e.message);
+        _showErrorFeedback(e);
       }
     } catch (e) {
       if (mounted) {
-        _showErrorSnackBar(AppConstants.genericErrorMessage);
+        _showErrorSnackBar(
+          AppConstants.genericErrorMessage,
+          isNetworkError: false,
+        );
       }
     } finally {
       if (mounted) {
@@ -121,13 +124,64 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     }
   }
 
-  /// Shows an error SnackBar.
-  void _showErrorSnackBar(String message) {
+  /// Shows appropriate error feedback based on error type.
+  void _showErrorFeedback(AuthException e) {
+    IconData icon;
+    Color bgColor;
+
+    switch (e.type) {
+      case AuthErrorType.networkError:
+        icon = Icons.wifi_off;
+        bgColor = Colors.orange.shade700;
+        break;
+      case AuthErrorType.invalidCredentials:
+        icon = Icons.lock_outline;
+        bgColor = AppTheme.errorColor;
+        break;
+      case AuthErrorType.tooManyRequests:
+        icon = Icons.timer_off;
+        bgColor = Colors.orange.shade700;
+        break;
+      default:
+        icon = Icons.error_outline;
+        bgColor = AppTheme.errorColor;
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: AppTheme.errorColor,
+        content: Row(
+          children: [
+            Icon(icon, color: Colors.white),
+            const SizedBox(width: 12),
+            Expanded(child: Text(e.message)),
+          ],
+        ),
+        backgroundColor: bgColor,
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  /// Shows an error SnackBar.
+  void _showErrorSnackBar(String message, {bool isNetworkError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(
+              isNetworkError ? Icons.wifi_off : Icons.error_outline,
+              color: Colors.white,
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: isNetworkError
+            ? Colors.orange.shade700
+            : AppTheme.errorColor,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
       ),
     );
   }
@@ -136,7 +190,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   void _showSuccessSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Row(
+          children: [
+            const Icon(Icons.check_circle, color: Colors.white),
+            const SizedBox(width: 12),
+            Expanded(child: Text(message)),
+          ],
+        ),
         backgroundColor: AppTheme.successColor,
         behavior: SnackBarBehavior.floating,
       ),
@@ -162,7 +222,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               children: [
                 // Header
                 _buildHeader(),
-                
+
                 SizedBox(height: isTablet ? 48 : 32),
 
                 // Registration Form
@@ -189,23 +249,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   Widget _buildHeader() {
     return Column(
       children: [
-        // App Logo (placeholder container)
-        Container(
-          width: 80,
-          height: 80,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryColor,
-            borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-          ),
-          child: const Center(
-            child: Text(
-              'YMM',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+        // App Logo
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+          child: Image.asset(
+            'assets/YMMLogo.png',
+            width: 200,
+            height: 200,
+            fit: BoxFit.cover,
           ),
         ),
         const SizedBox(height: AppTheme.spacingLarge),
@@ -217,9 +268,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         const SizedBox(height: AppTheme.spacingSmall),
         Text(
           'Join Youth Movers Movement',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: AppTheme.textSecondary,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
           textAlign: TextAlign.center,
         ),
       ],
@@ -298,10 +349,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               prefixIcon: const Icon(Icons.lock_outline),
               suffixIcon: IconButton(
                 icon: Icon(
-                  _obscureConfirmPassword ? Icons.visibility_off : Icons.visibility,
+                  _obscureConfirmPassword
+                      ? Icons.visibility_off
+                      : Icons.visibility,
                 ),
                 onPressed: () {
-                  setState(() => _obscureConfirmPassword = !_obscureConfirmPassword);
+                  setState(
+                    () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                  );
                 },
               ),
             ),
@@ -340,12 +395,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       children: [
         Text(
           'Already have an account?',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: AppTheme.textSecondary,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
         ),
         TextButton(
-          onPressed: _isLoading ? null : () => context.go(AppConstants.loginPath),
+          onPressed: _isLoading
+              ? null
+              : () => context.go(AppConstants.loginPath),
           child: const Text('Sign In'),
         ),
       ],

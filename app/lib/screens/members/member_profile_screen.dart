@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/adaptive_modal.dart';
 import '../../models/member.dart';
 import '../../repositories/category_repository.dart';
 import '../../repositories/member_repository.dart';
@@ -72,16 +73,27 @@ class MemberProfileScreen extends ConsumerWidget {
             return const Center(child: Text('Member not found'));
           }
 
-          // Get category if assigned
+          // Get categories if assigned (member can have both general and school categories)
           final categories = categoriesAsync.value ?? [];
-          final category = member.categoryId != null
+          final generalCategory = member.generalCategoryId != null
               ? categories.cast<Category?>().firstWhere(
-                  (c) => c?.id == member.categoryId,
+                  (c) => c?.id == member.generalCategoryId,
+                  orElse: () => null,
+                )
+              : null;
+          final schoolCategory = member.schoolCategoryId != null
+              ? categories.cast<Category?>().firstWhere(
+                  (c) => c?.id == member.schoolCategoryId,
                   orElse: () => null,
                 )
               : null;
 
-          return _buildProfileContent(context, member, category);
+          return _buildProfileContent(
+            context,
+            member,
+            generalCategory,
+            schoolCategory,
+          );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, stack) => Center(
@@ -101,10 +113,12 @@ class MemberProfileScreen extends ConsumerWidget {
   Widget _buildProfileContent(
     BuildContext context,
     Member member,
-    Category? category,
+    Category? generalCategory,
+    Category? schoolCategory,
   ) {
     final size = MediaQuery.of(context).size;
     final isTablet = size.width >= 600;
+    final hasAnyCategory = generalCategory != null || schoolCategory != null;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppTheme.spacingMedium),
@@ -142,9 +156,19 @@ class MemberProfileScreen extends ConsumerWidget {
                     ),
                   const SizedBox(height: AppTheme.spacingMedium),
 
-                  // Category Tag
-                  if (category != null)
-                    _buildCategoryChip(category)
+                  // Category Tags (can have both general and school)
+                  if (hasAnyCategory)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        if (generalCategory != null)
+                          _buildCategoryChip(generalCategory, isSchool: false),
+                        if (schoolCategory != null)
+                          _buildCategoryChip(schoolCategory, isSchool: true),
+                      ],
+                    )
                   else
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -180,34 +204,64 @@ class MemberProfileScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildCategoryChip(Category category) {
+  /// Returns a consistent color for a given prefix string using hash-based generation.
+  Color _getPrefixColor(String prefix) {
+    final hash = prefix.hashCode;
+    final colors = [
+      Colors.blue,
+      Colors.green,
+      Colors.orange,
+      Colors.purple,
+      Colors.teal,
+      Colors.indigo,
+      Colors.pink,
+      Colors.cyan,
+      Colors.deepOrange,
+      Colors.lightBlue,
+    ];
+    return colors[hash.abs() % colors.length];
+  }
+
+  Widget _buildCategoryChip(Category category, {required bool isSchool}) {
+    final color =
+        isSchool && category.prefix != null && category.prefix!.isNotEmpty
+        ? _getPrefixColor(category.prefix!)
+        : Colors.grey;
+    final icon = isSchool ? Icons.school : Icons.public;
+
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: AppTheme.primaryColor.withValues(alpha: 0.1),
+            color: color.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: AppTheme.primaryColor.withValues(alpha: 0.3),
-            ),
+            border: Border.all(color: color.withValues(alpha: 0.3)),
           ),
-          child: Text(
-            category.fullTag,
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppTheme.primaryColor,
-              fontWeight: FontWeight.w600,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: 6),
+              Text(
+                isSchool ? category.fullTag : category.value,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
         ),
         if (category.description.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: 4),
             child: Text(
               category.description,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12,
                 color: Colors.grey.shade600,
                 fontStyle: FontStyle.italic,
               ),
@@ -442,9 +496,9 @@ class MemberProfileScreen extends ConsumerWidget {
   }
 
   void _showEditDialog(BuildContext context, Member member) {
-    showDialog(
+    showAdaptiveFormDialog(
       context: context,
-      builder: (context) => MemberFormDialog(member: member),
+      child: MemberFormDialog(member: member),
     );
   }
 

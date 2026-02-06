@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Members screen - displays list of youth members.
-/// 
+///
 /// This is a placeholder for Phase 3 implementation.
 class MembersScreen extends ConsumerWidget {
   const MembersScreen({super.key});
@@ -31,17 +31,14 @@ class MembersScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppTheme.spacingLarge),
-            Text(
-              'Members',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
+            Text('Members', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: AppTheme.spacingSmall),
             Text(
               'Register and manage youth members.\n'
               'Coming in Phase 3!',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppTheme.textSecondary,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppTheme.spacingXLarge),

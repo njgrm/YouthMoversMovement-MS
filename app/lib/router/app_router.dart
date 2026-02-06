@@ -8,6 +8,11 @@ import '../repositories/auth_repository.dart';
 import '../screens/auth/awaiting_approval_screen.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/register_screen.dart';
+import '../screens/events/attendance_taking_screen.dart';
+import '../screens/events/event_report_screen.dart';
+import '../screens/events/events_list_screen.dart';
+import '../screens/members/category_overview_screen.dart';
+import '../screens/members/member_profile_screen.dart';
 import '../screens/shell/main_scaffold.dart';
 import '../screens/splash/splash_screen.dart';
 
@@ -77,6 +82,44 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'dashboard',
         builder: (context, state) => const MainScaffold(),
       ),
+
+      // Members Routes - Accessible from MainScaffold
+      GoRoute(
+        path: '/members/board',
+        name: 'members-board',
+        builder: (context, state) => const CategoryOverviewScreen(),
+      ),
+      GoRoute(
+        path: '/members/:memberId',
+        name: 'member-profile',
+        builder: (context, state) {
+          final memberId = state.pathParameters['memberId']!;
+          return MemberProfileScreen(memberId: memberId);
+        },
+      ),
+
+      // Events Routes
+      GoRoute(
+        path: '/events',
+        name: 'events',
+        builder: (context, state) => const EventsListScreen(),
+      ),
+      GoRoute(
+        path: '/events/:eventId/attendance',
+        name: 'event-attendance',
+        builder: (context, state) {
+          final eventId = state.pathParameters['eventId']!;
+          return AttendanceTakingScreen(eventId: eventId);
+        },
+      ),
+      GoRoute(
+        path: '/events/:eventId/report',
+        name: 'event-report',
+        builder: (context, state) {
+          final eventId = state.pathParameters['eventId']!;
+          return EventReportScreen(eventId: eventId);
+        },
+      ),
     ],
 
     // Error page for unknown routes
@@ -123,10 +166,10 @@ class RouterNotifier extends ChangeNotifier {
     _ref.listen(authStateChangesProvider, (previous, next) {
       final wasLoading = _isLoading;
       final isAuth = next.value != null;
-      
+
       _isLoading = next.isLoading && !next.hasValue;
       _isAuth = isAuth;
-      
+
       // Notify if loading state changed OR auth state changed
       if (wasLoading != _isLoading || isAuth != _isAuth) {
         notifyListeners();

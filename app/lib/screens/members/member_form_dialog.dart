@@ -31,7 +31,11 @@ class _MemberFormDialogState extends ConsumerState<MemberFormDialog> {
   late TextEditingController _firstNameController;
   late TextEditingController _lastNameController;
   late TextEditingController _schoolController;
-  String? _selectedCategoryId;
+
+  // Dual category support - members can have both a general and school category
+  String? _selectedGeneralCategoryId;
+  String? _selectedSchoolCategoryId;
+
   bool _isLoading = false;
   bool _isUploadingPhoto = false;
 
@@ -49,7 +53,8 @@ class _MemberFormDialogState extends ConsumerState<MemberFormDialog> {
     );
     _lastNameController = TextEditingController(text: widget.member?.lastName);
     _schoolController = TextEditingController(text: widget.member?.school);
-    _selectedCategoryId = widget.member?.categoryId;
+    _selectedGeneralCategoryId = widget.member?.generalCategoryId;
+    _selectedSchoolCategoryId = widget.member?.schoolCategoryId;
     _existingPhotoUrl = widget.member?.photoUrl;
   }
 
@@ -124,11 +129,38 @@ class _MemberFormDialogState extends ConsumerState<MemberFormDialog> {
                 ),
                 textCapitalization: TextCapitalization.words,
               ),
+              const SizedBox(height: AppTheme.spacingLarge),
+
+              // Category Section Header
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 8,
+                  horizontal: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.category, size: 18, color: Colors.grey.shade700),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Categories',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
               const SizedBox(height: AppTheme.spacingMedium),
 
-              // Category Dropdown
+              // General Category Dropdown (no prefix)
               categoriesAsync.when(
-                data: (categories) => _buildCategoryDropdown(categories),
+                data: (categories) => _buildGeneralCategoryDropdown(categories),
                 loading: () => const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Center(child: CircularProgressIndicator()),
@@ -144,6 +176,14 @@ class _MemberFormDialogState extends ConsumerState<MemberFormDialog> {
                     style: const TextStyle(color: Colors.red),
                   ),
                 ),
+              ),
+              const SizedBox(height: AppTheme.spacingMedium),
+
+              // School Category Dropdown (with prefix)
+              categoriesAsync.when(
+                data: (categories) => _buildSchoolCategoryDropdown(categories),
+                loading: () => const SizedBox.shrink(),
+                error: (_, __) => const SizedBox.shrink(),
               ),
             ],
           ),
@@ -390,111 +430,410 @@ class _MemberFormDialogState extends ConsumerState<MemberFormDialog> {
     });
   }
 
-  Widget _buildCategoryDropdown(List<Category> categories) {
+  /// Returns a consistent color for a given prefix string using hash-based generation.
+  Color _getPrefixColor(String prefix) {
+    final hash = prefix.hashCode;
+    final colors = [
+      Colors.blue,
+      Colors.green,
+      Colors.orange,
+      Colors.purple,
+      Colors.teal,
+      Colors.indigo,
+      Colors.pink,
+      Colors.cyan,
+      Colors.deepOrange,
+      Colors.lightBlue,
+    ];
+    return colors[hash.abs() % colors.length];
+  }
+
+  /// Builds the General Category dropdown (categories WITHOUT prefix).
+  /// These apply globally to the member regardless of school.
+  Widget _buildGeneralCategoryDropdown(List<Category> categories) {
+    final generalCategories = categories
+        .where((c) => c.prefix == null || c.prefix!.isEmpty)
+        .toList();
+    // Sort by value
+    generalCategories.sort((a, b) => a.value.compareTo(b.value));
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Using value property for controlled state pattern.
-        // The deprecation warning is for uncontrolled use cases.
         DropdownButtonFormField<String?>(
           // ignore: deprecated_member_use
-          value: _selectedCategoryId,
+          value: _selectedGeneralCategoryId,
           decoration: const InputDecoration(
-            labelText: 'Category (Optional)',
-            prefixIcon: Icon(Icons.category),
-            helperText: 'Assign member to a category',
+            labelText: 'General Category',
+            prefixIcon: Icon(Icons.public),
+            helperText: 'Global role/status (e.g., Resident Watcher)',
           ),
           items: [
-            // "No Category" option at the top
             const DropdownMenuItem<String?>(
               value: null,
               child: Text(
-                'No Category',
+                'None',
                 style: TextStyle(
                   fontStyle: FontStyle.italic,
                   color: Colors.grey,
                 ),
               ),
             ),
-            // Category options (each with unique ID)
-            ...categories.map(
+            ...generalCategories.map(
               (category) => DropdownMenuItem<String?>(
                 value: category.id,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Center(
-                            child: Text(
-                              category.value.isNotEmpty
-                                  ? category.value[0].toUpperCase()
-                                  : '?',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.primaryColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            category.fullTag,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (category.description.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 32, top: 2),
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Center(
                         child: Text(
-                          category.description,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade600,
+                          category.value.isNotEmpty
+                              ? category.value[0].toUpperCase()
+                              : '?',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.grey,
                           ),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            category.value,
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (category.description.isNotEmpty)
+                            Text(
+                              category.description,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade600,
+                                fontStyle: FontStyle.italic,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
           ],
+          onChanged: (value) =>
+              setState(() => _selectedGeneralCategoryId = value),
+          isExpanded: true,
+          selectedItemBuilder: (context) => [
+            // "None" selected display
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'None',
+                style: TextStyle(
+                  fontStyle: FontStyle.italic,
+                  color: Colors.grey,
+                ),
+              ),
+            ),
+            // Category selected displays
+            ...generalCategories.map(
+              (category) => Align(
+                alignment: Alignment.centerLeft,
+                child: Text(category.value, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+          ],
+        ),
+        // Show description below dropdown when category is selected
+        if (_selectedGeneralCategoryId != null)
+          Builder(
+            builder: (context) {
+              final selected = generalCategories.cast<Category?>().firstWhere(
+                (c) => c?.id == _selectedGeneralCategoryId,
+                orElse: () => null,
+              );
+              if (selected != null && selected.description.isNotEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4, left: 4),
+                  child: Text(
+                    selected.description,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey.shade600,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+        if (_selectedGeneralCategoryId != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: TextButton.icon(
+              onPressed: () =>
+                  setState(() => _selectedGeneralCategoryId = null),
+              icon: const Icon(Icons.clear, size: 16),
+              label: const Text('Clear'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.grey,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Builds the School Category dropdown (categories WITH prefix).
+  /// These are specific to the member's school fellowship.
+  /// Grouped by prefix for better organization.
+  Widget _buildSchoolCategoryDropdown(List<Category> categories) {
+    final schoolCategories = categories
+        .where((c) => c.prefix != null && c.prefix!.isNotEmpty)
+        .toList();
+
+    // Group by prefix for better organization in dropdown
+    schoolCategories.sort((a, b) {
+      final prefixCompare = (a.prefix ?? '').compareTo(b.prefix ?? '');
+      if (prefixCompare != 0) return prefixCompare;
+      return a.value.compareTo(b.value);
+    });
+
+    // Build grouped items with section headers
+    final List<DropdownMenuItem<String?>> items = [
+      const DropdownMenuItem<String?>(
+        value: null,
+        child: Text(
+          'None',
+          style: TextStyle(fontStyle: FontStyle.italic, color: Colors.grey),
+        ),
+      ),
+    ];
+
+    String? lastPrefix;
+    for (final category in schoolCategories) {
+      final prefixColor = _getPrefixColor(category.prefix!);
+
+      // Add separator/header for new prefix group
+      if (lastPrefix != category.prefix) {
+        if (lastPrefix != null) {
+          // Add divider between groups
+          items.add(
+            DropdownMenuItem<String?>(
+              enabled: false,
+              value: '__divider_${category.prefix}',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Divider(height: 1, color: Colors.grey.shade300),
+              ),
+            ),
+          );
+        }
+        // Add prefix header
+        items.add(
+          DropdownMenuItem<String?>(
+            enabled: false,
+            value: '__header_${category.prefix}',
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  Icon(Icons.school, size: 14, color: prefixColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    category.prefix!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: prefixColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        lastPrefix = category.prefix;
+      }
+
+      // Add category item
+      items.add(
+        DropdownMenuItem<String?>(
+          value: category.id,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: prefixColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Center(
+                    child: Text(
+                      category.value.isNotEmpty
+                          ? category.value[0].toUpperCase()
+                          : '?',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: prefixColor,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        category.value,
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (category.description.isNotEmpty)
+                        Text(
+                          category.description,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                            fontStyle: FontStyle.italic,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String?>(
+          // ignore: deprecated_member_use
+          value: _selectedSchoolCategoryId,
+          decoration: const InputDecoration(
+            labelText: 'School Category',
+            prefixIcon: Icon(Icons.school),
+            helperText: 'Fellowship-specific role (e.g., CHMSU-A)',
+          ),
+          items: items,
           onChanged: (value) {
-            setState(() {
-              _selectedCategoryId = value;
-            });
+            // Ignore header/divider selections
+            if (value != null &&
+                (value.startsWith('__header_') ||
+                    value.startsWith('__divider_'))) {
+              return;
+            }
+            setState(() => _selectedSchoolCategoryId = value);
           },
           isExpanded: true,
-        ),
+          selectedItemBuilder: (context) {
+            // Build display items for selected state
+            final displayItems = <Widget>[
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'None',
+                  style: TextStyle(
+                    fontStyle: FontStyle.italic,
+                    color: Colors.grey,
+                  ),
+                ),
+              ),
+            ];
 
-        // Quick clear button if category is selected
-        if (_selectedCategoryId != null)
+            for (final item in items.skip(1)) {
+              final value = item.value;
+              if (value != null &&
+                  (value.startsWith('__header_') ||
+                      value.startsWith('__divider_'))) {
+                // These are never selected, just add placeholder
+                displayItems.add(const SizedBox.shrink());
+              } else {
+                final category = schoolCategories.cast<Category?>().firstWhere(
+                  (c) => c?.id == value,
+                  orElse: () => null,
+                );
+                displayItems.add(
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      category?.fullTag ?? '',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                );
+              }
+            }
+            return displayItems;
+          },
+        ),
+        // Show description below dropdown when category is selected
+        if (_selectedSchoolCategoryId != null)
+          Builder(
+            builder: (context) {
+              final selected = schoolCategories.cast<Category?>().firstWhere(
+                (c) => c?.id == _selectedSchoolCategoryId,
+                orElse: () => null,
+              );
+              if (selected != null && selected.description.isNotEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4, left: 4),
+                  child: Text(
+                    selected.description,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey.shade600,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+        if (_selectedSchoolCategoryId != null)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: 4),
             child: TextButton.icon(
-              onPressed: () {
-                setState(() {
-                  _selectedCategoryId = null;
-                });
-              },
-              icon: const Icon(Icons.clear, size: 18),
-              label: const Text('Clear Category'),
-              style: TextButton.styleFrom(foregroundColor: Colors.grey),
+              onPressed: () => setState(() => _selectedSchoolCategoryId = null),
+              icon: const Icon(Icons.clear, size: 16),
+              label: const Text('Clear'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.grey,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           ),
       ],
@@ -542,7 +881,8 @@ class _MemberFormDialogState extends ConsumerState<MemberFormDialog> {
           firstName: firstName,
           lastName: lastName,
           school: school.isEmpty ? null : school,
-          categoryId: _selectedCategoryId,
+          generalCategoryId: _selectedGeneralCategoryId,
+          schoolCategoryId: _selectedSchoolCategoryId,
           photoUrl: photoUrl,
         );
       } else {
@@ -551,7 +891,8 @@ class _MemberFormDialogState extends ConsumerState<MemberFormDialog> {
           firstName: firstName,
           lastName: lastName,
           school: school.isEmpty ? null : school,
-          categoryId: _selectedCategoryId,
+          generalCategoryId: _selectedGeneralCategoryId,
+          schoolCategoryId: _selectedSchoolCategoryId,
         );
 
         // Upload photo if selected (now we have the member ID)

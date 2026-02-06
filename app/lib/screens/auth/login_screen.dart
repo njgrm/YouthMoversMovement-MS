@@ -7,7 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../repositories/auth_repository.dart';
 
 /// Login screen for YMM-MS.
-/// 
+///
 /// Allows users to sign in with email and password.
 /// Includes validation and error handling with UI feedback.
 class LoginScreen extends ConsumerStatefulWidget {
@@ -21,9 +21,84 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  
+
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _hasCachedSession = false;
+  String? _cachedUserEmail;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCachedSession();
+  }
+
+  /// Checks if there's a cached session available for offline access.
+  void _checkCachedSession() {
+    final authRepository = ref.read(authRepositoryProvider);
+    final hasCached = authRepository.hasCachedSession;
+    final email = authRepository.currentFirebaseUser?.email;
+
+    setState(() {
+      _hasCachedSession = hasCached;
+      _cachedUserEmail = email;
+      if (email != null) {
+        _emailController.text = email;
+      }
+    });
+  }
+
+  /// Continues with cached session (offline mode).
+  Future<void> _handleContinueOffline() async {
+    setState(() => _isLoading = true);
+
+    try {
+      final authRepository = ref.read(authRepositoryProvider);
+      final cachedUser = await authRepository.tryRestoreCachedSession();
+
+      if (cachedUser != null) {
+        // Router will redirect based on auth state
+        // Just show success message
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.cloud_off, color: Colors.white),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Welcome back, ${cachedUser.displayName}! Working offline.',
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: Colors.blue.shade700,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          _showErrorSnackBar(
+            'Session expired. Please sign in with internet connection.',
+            isNetworkError: true,
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        _showErrorSnackBar(
+          'Failed to restore session. Please try signing in.',
+          isNetworkError: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -70,11 +145,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       // Navigation is handled by GoRouter based on auth state
     } on AuthException catch (e) {
       if (mounted) {
-        _showErrorSnackBar(e.message);
+        _showErrorFeedback(e);
       }
     } catch (e) {
       if (mounted) {
-        _showErrorSnackBar(AppConstants.genericErrorMessage);
+        _showErrorSnackBar(
+          AppConstants.genericErrorMessage,
+          isNetworkError: false,
+        );
       }
     } finally {
       if (mounted) {
@@ -83,13 +161,72 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  /// Shows an error SnackBar.
-  void _showErrorSnackBar(String message) {
+  /// Shows appropriate error feedback based on error type.
+  void _showErrorFeedback(AuthException e) {
+    IconData icon;
+    Color bgColor;
+
+    switch (e.type) {
+      case AuthErrorType.networkError:
+        icon = Icons.wifi_off;
+        bgColor = Colors.orange.shade700;
+        break;
+      case AuthErrorType.invalidCredentials:
+        icon = Icons.lock_outline;
+        bgColor = AppTheme.errorColor;
+        break;
+      case AuthErrorType.userNotFound:
+        icon = Icons.person_off;
+        bgColor = AppTheme.errorColor;
+        break;
+      case AuthErrorType.tooManyRequests:
+        icon = Icons.timer_off;
+        bgColor = Colors.orange.shade700;
+        break;
+      case AuthErrorType.userDisabled:
+        icon = Icons.block;
+        bgColor = Colors.red.shade800;
+        break;
+      default:
+        icon = Icons.error_outline;
+        bgColor = AppTheme.errorColor;
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: AppTheme.errorColor,
+        content: Row(
+          children: [
+            Icon(icon, color: Colors.white),
+            const SizedBox(width: 12),
+            Expanded(child: Text(e.message)),
+          ],
+        ),
+        backgroundColor: bgColor,
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  /// Shows an error SnackBar.
+  void _showErrorSnackBar(String message, {bool isNetworkError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(
+              isNetworkError ? Icons.wifi_off : Icons.error_outline,
+              color: Colors.white,
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: isNetworkError
+            ? Colors.orange.shade700
+            : AppTheme.errorColor,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
       ),
     );
   }
@@ -113,7 +250,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               children: [
                 // Logo / App Name
                 _buildHeader(),
-                
+
                 SizedBox(height: isTablet ? 60 : 48),
 
                 // Login Form
@@ -123,6 +260,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                 // Sign In Button
                 _buildSignInButton(),
+
+                // Continue Offline Button (only shown if cached session exists)
+                if (_hasCachedSession) ...[
+                  const SizedBox(height: AppTheme.spacingSmall),
+                  _buildContinueOfflineButton(),
+                ],
 
                 const SizedBox(height: AppTheme.spacingMedium),
 
@@ -140,23 +283,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget _buildHeader() {
     return Column(
       children: [
-        // App Logo (placeholder container)
-        Container(
-          width: 100,
-          height: 100,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryColor,
-            borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-          ),
-          child: const Center(
-            child: Text(
-              'YMM',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+        // App Logo
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+          child: Image.asset(
+            'assets/YMMLogo.png',
+            width: 200,
+            height: 200,
+            fit: BoxFit.cover,
           ),
         ),
         const SizedBox(height: AppTheme.spacingLarge),
@@ -168,9 +302,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         const SizedBox(height: AppTheme.spacingSmall),
         Text(
           'Sign in to continue',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: AppTheme.textSecondary,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
           textAlign: TextAlign.center,
         ),
       ],
@@ -245,6 +379,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
+  /// Builds the continue offline button for cached sessions.
+  Widget _buildContinueOfflineButton() {
+    return SizedBox(
+      height: 56,
+      child: OutlinedButton.icon(
+        onPressed: _isLoading ? null : _handleContinueOffline,
+        icon: const Icon(Icons.cloud_off),
+        label: Text(
+          _cachedUserEmail != null
+              ? 'Continue as ${_cachedUserEmail!.split('@').first}'
+              : 'Continue Offline',
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.blue.shade700,
+          side: BorderSide(color: Colors.blue.shade700),
+        ),
+      ),
+    );
+  }
+
   /// Builds the register link.
   Widget _buildRegisterLink() {
     return Row(
@@ -252,12 +406,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       children: [
         Text(
           "Don't have an account?",
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: AppTheme.textSecondary,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
         ),
         TextButton(
-          onPressed: _isLoading ? null : () => context.go(AppConstants.registerPath),
+          onPressed: _isLoading
+              ? null
+              : () => context.go(AppConstants.registerPath),
           child: const Text('Register'),
         ),
       ],

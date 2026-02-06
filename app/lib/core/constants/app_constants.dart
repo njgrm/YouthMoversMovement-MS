@@ -12,7 +12,8 @@ class AppConstants {
   static const String loginPath = '/login';
   static const String registerPath = '/register';
   static const String awaitingApprovalPath = '/awaiting-approval';
-  static const String dashboardPath = '/dashboard'; // Unified dashboard for all approved users
+  static const String dashboardPath =
+      '/dashboard'; // Unified dashboard for all approved users
 
   // Firestore collections
   static const String usersCollection = 'users';
@@ -32,7 +33,10 @@ class AppConstants {
   static const int longAnimationDuration = 600;
 
   // Error messages
-  static const String genericErrorMessage = 'Something went wrong. Please try again.';
-  static const String networkErrorMessage = 'Please check your internet connection.';
-  static const String sessionExpiredMessage = 'Your session has expired. Please log in again.';
+  static const String genericErrorMessage =
+      'Something went wrong. Please try again.';
+  static const String networkErrorMessage =
+      'Please check your internet connection.';
+  static const String sessionExpiredMessage =
+      'Your session has expired. Please log in again.';
 }

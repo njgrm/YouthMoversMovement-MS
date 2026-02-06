@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/adaptive_modal.dart';
 import '../../models/app_user.dart';
 import '../../repositories/category_repository.dart';
 import '../../repositories/user_repository.dart';
-import 'category_manager_screen.dart';
+
+/// Search query provider for category filtering in admin console.
+final adminCategorySearchProvider = StateProvider<String>((ref) => '');
 
 /// Admin Console Screen with tabs for managing pending users and categories.
 ///
@@ -440,74 +444,138 @@ class _RejectButtonState extends ConsumerState<_RejectButton> {
   }
 }
 
-/// Tab showing the list of categories with link to full manager.
-class _CategoriesTab extends ConsumerWidget {
+/// Tab with full category management functionality.
+/// Includes search, add, edit, and delete categories.
+class _CategoriesTab extends ConsumerStatefulWidget {
   const _CategoriesTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CategoriesTab> createState() => _CategoriesTabState();
+}
+
+class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoriesProvider);
+    final searchQuery = ref.watch(adminCategorySearchProvider);
 
-    return Column(
+    return Stack(
       children: [
-        // Header with Manage button
-        Padding(
-          padding: const EdgeInsets.all(AppTheme.spacingMedium),
-          child: Row(
-            children: [
-              const Icon(Icons.category, color: AppTheme.primaryColor),
-              const SizedBox(width: 8),
-              Text(
-                'Categories',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-              const Spacer(),
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => const CategoryManagerScreen(),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.settings, size: 18),
-                label: const Text('Manage'),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-
-        // Categories preview list
-        Expanded(
-          child: categoriesAsync.when(
-            data: (categories) {
-              if (categories.isEmpty) {
-                return _buildEmptyState(context);
-              }
-              return _buildCategoriesList(context, categories);
-            },
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, stack) => Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.error_outline,
-                    size: 48,
-                    color: AppTheme.errorColor,
+        Column(
+          children: [
+            // Search Bar
+            Padding(
+              padding: const EdgeInsets.all(AppTheme.spacingMedium),
+              child: TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  hintText: 'Search categories...',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            ref
+                                    .read(adminCategorySearchProvider.notifier)
+                                    .state =
+                                '';
+                          },
+                        )
+                      : null,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                   ),
-                  const SizedBox(height: AppTheme.spacingMedium),
-                  Text('Error loading categories: $error'),
-                ],
+                  filled: true,
+                  fillColor: Colors.grey.shade100,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                ),
+                onChanged: (value) {
+                  ref.read(adminCategorySearchProvider.notifier).state = value;
+                },
               ),
             ),
+
+            // Categories List
+            Expanded(
+              child: categoriesAsync.when(
+                data: (categories) {
+                  if (categories.isEmpty) {
+                    return _buildEmptyState(context);
+                  }
+
+                  // Filter categories by search query
+                  final filteredCategories = _filterCategories(
+                    categories,
+                    searchQuery,
+                  );
+
+                  if (filteredCategories.isEmpty) {
+                    return _buildNoResultsState(context);
+                  }
+
+                  // Group and display categories
+                  return _buildCategoriesList(context, filteredCategories);
+                },
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, stack) => Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        size: 48,
+                        color: Colors.red,
+                      ),
+                      const SizedBox(height: 16),
+                      Text('Error loading categories: $error'),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: () => ref.invalidate(categoriesProvider),
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        // FAB to add category
+        Positioned(
+          bottom: 16,
+          right: 16,
+          child: FloatingActionButton(
+            onPressed: () => _showCategoryDialog(context),
+            child: const Icon(Icons.add),
           ),
         ),
       ],
     );
+  }
+
+  List<Category> _filterCategories(List<Category> categories, String query) {
+    if (query.isEmpty) return categories;
+
+    final lowerQuery = query.toLowerCase();
+    return categories.where((category) {
+      return category.value.toLowerCase().contains(lowerQuery) ||
+          (category.prefix?.toLowerCase().contains(lowerQuery) ?? false) ||
+          category.description.toLowerCase().contains(lowerQuery) ||
+          category.fullTag.toLowerCase().contains(lowerQuery);
+    }).toList();
   }
 
   Widget _buildEmptyState(BuildContext context) {
@@ -517,22 +585,30 @@ class _CategoriesTab extends ConsumerWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.category_outlined,
-              size: 64,
-              color: Colors.grey.shade400,
+            Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.category_outlined,
+                size: 50,
+                color: AppTheme.primaryColor,
+              ),
             ),
-            const SizedBox(height: AppTheme.spacingMedium),
+            const SizedBox(height: AppTheme.spacingLarge),
             Text(
               'No Categories Yet',
-              style: Theme.of(context).textTheme.titleLarge,
+              style: Theme.of(context).textTheme.headlineSmall,
             ),
             const SizedBox(height: AppTheme.spacingSmall),
             Text(
-              'Categories are used to organize youth members.\nTap "Manage" to create your first category.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppTheme.textSecondary,
-                  ),
+              'Tap the button below to create your first category.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
               textAlign: TextAlign.center,
             ),
           ],
@@ -541,45 +617,527 @@ class _CategoriesTab extends ConsumerWidget {
     );
   }
 
-  Widget _buildCategoriesList(BuildContext context, List<dynamic> categories) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(AppTheme.spacingMedium),
-      itemCount: categories.length,
-      itemBuilder: (context, index) {
-        final category = categories[index];
-        return Card(
-          margin: const EdgeInsets.only(bottom: AppTheme.spacingSmall),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: AppTheme.primaryColor,
-              child: Text(
-                category.value.isNotEmpty ? category.value[0].toUpperCase() : '?',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
+  Widget _buildNoResultsState(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.search_off, size: 64, color: Colors.grey.shade400),
+          const SizedBox(height: AppTheme.spacingMedium),
+          Text(
+            'No Categories Found',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: AppTheme.spacingSmall),
+          Text(
+            'Try a different search term.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoriesList(BuildContext context, List<Category> categories) {
+    // Group categories: prefixed (school) first, then general
+    final schoolCategories =
+        categories
+            .where((c) => c.prefix != null && c.prefix!.isNotEmpty)
+            .toList()
+          ..sort((a, b) {
+            final prefixCompare = (a.prefix ?? '').compareTo(b.prefix ?? '');
+            if (prefixCompare != 0) return prefixCompare;
+            return a.value.compareTo(b.value);
+          });
+
+    final generalCategories =
+        categories.where((c) => c.prefix == null || c.prefix!.isEmpty).toList()
+          ..sort((a, b) => a.value.compareTo(b.value));
+
+    return ListView(
+      padding: const EdgeInsets.only(
+        left: AppTheme.spacingMedium,
+        right: AppTheme.spacingMedium,
+        bottom: 80, // Space for FAB
+      ),
+      children: [
+        // School Categories Section
+        if (schoolCategories.isNotEmpty) ...[
+          _buildSectionHeader(
+            icon: Icons.school,
+            title: 'School Categories',
+            count: schoolCategories.length,
+            color: Colors.blue,
+          ),
+          const SizedBox(height: 8),
+          ...schoolCategories.map(
+            (category) => _buildCategoryCard(category, isSchool: true),
+          ),
+          const SizedBox(height: 16),
+        ],
+
+        // General Categories Section
+        if (generalCategories.isNotEmpty) ...[
+          _buildSectionHeader(
+            icon: Icons.public,
+            title: 'General Categories',
+            count: generalCategories.length,
+            color: Colors.grey,
+          ),
+          const SizedBox(height: 8),
+          ...generalCategories.map(
+            (category) => _buildCategoryCard(category, isSchool: false),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSectionHeader({
+    required IconData icon,
+    required String title,
+    required int count,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: TextStyle(fontWeight: FontWeight.bold, color: color),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: color,
               ),
             ),
-            title: Text(
-              category.fullTag,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _getPrefixColor(String prefix) {
+    final hash = prefix.hashCode;
+    final colors = [
+      Colors.blue,
+      Colors.green,
+      Colors.orange,
+      Colors.purple,
+      Colors.teal,
+      Colors.indigo,
+      Colors.pink,
+      Colors.cyan,
+      Colors.deepOrange,
+      Colors.lightBlue,
+    ];
+    return colors[hash.abs() % colors.length];
+  }
+
+  Widget _buildCategoryCard(Category category, {required bool isSchool}) {
+    final color =
+        isSchool && category.prefix != null && category.prefix!.isNotEmpty
+        ? _getPrefixColor(category.prefix!)
+        : Colors.grey;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: AppTheme.spacingSmall),
+      child: ListTile(
+        leading: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Center(
+            child: Text(
+              category.value.isNotEmpty ? category.value[0].toUpperCase() : '?',
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
             ),
-            subtitle: Text(
-              category.description,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        title: Text(
+          isSchool ? category.fullTag : category.value,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          category.description,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            if (value == 'edit') {
+              _showCategoryDialog(context, category: category);
+            } else if (value == 'delete') {
+              _showDeleteConfirmation(context, category);
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem(
+              value: 'edit',
+              child: ListTile(leading: Icon(Icons.edit), title: Text('Edit')),
             ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (context) => const CategoryManagerScreen(),
-                ),
-              );
+            const PopupMenuItem(
+              value: 'delete',
+              child: ListTile(
+                leading: Icon(Icons.delete, color: Colors.red),
+                title: Text('Delete', style: TextStyle(color: Colors.red)),
+              ),
+            ),
+          ],
+        ),
+        onTap: () => _showCategoryDialog(context, category: category),
+      ),
+    );
+  }
+
+  void _showCategoryDialog(BuildContext context, {Category? category}) {
+    showAdaptiveFormDialog(
+      context: context,
+      child: _CategoryFormDialog(category: category),
+    );
+  }
+
+  void _showDeleteConfirmation(BuildContext context, Category category) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Category'),
+        content: Text(
+          'Are you sure you want to delete "${category.fullTag}"?\n\n'
+          'Note: Members assigned to this category will keep their assignment, '
+          'but the category will no longer be available for new assignments.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              try {
+                await ref
+                    .read(categoryRepositoryProvider)
+                    .deleteCategory(category.id);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Category "${category.fullTag}" deleted'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Error deleting category: $e'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              }
             },
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dialog for creating or editing a category.
+class _CategoryFormDialog extends ConsumerStatefulWidget {
+  final Category? category;
+
+  const _CategoryFormDialog({this.category});
+
+  @override
+  ConsumerState<_CategoryFormDialog> createState() =>
+      _CategoryFormDialogState();
+}
+
+class _CategoryFormDialogState extends ConsumerState<_CategoryFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController _prefixController;
+  late TextEditingController _valueController;
+  late TextEditingController _descriptionController;
+  bool _isLoading = false;
+
+  bool get isEditing => widget.category != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefixController = TextEditingController(text: widget.category?.prefix);
+    _valueController = TextEditingController(text: widget.category?.value);
+    _descriptionController = TextEditingController(
+      text: widget.category?.description,
+    );
+  }
+
+  @override
+  void dispose() {
+    _prefixController.dispose();
+    _valueController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isGeneral = _prefixController.text.trim().isEmpty;
+
+    return AlertDialog(
+      title: Text(isEditing ? 'Edit Category' : 'Add Category'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Info Card
+              Container(
+                padding: const EdgeInsets.all(AppTheme.spacingSmall),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                  border: Border.all(color: Colors.blue.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      color: Colors.blue.shade700,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Leave prefix empty for general categories (e.g., "A" for all resident watchers)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue.shade700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppTheme.spacingMedium),
+
+              // Prefix Field (Optional)
+              TextFormField(
+                controller: _prefixController,
+                decoration: const InputDecoration(
+                  labelText: 'Prefix (Optional)',
+                  hintText: 'e.g., CHMSU-A',
+                  helperText: 'School or group prefix',
+                  prefixIcon: Icon(Icons.school),
+                ),
+                textCapitalization: TextCapitalization.characters,
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: AppTheme.spacingMedium),
+
+              // Value Field (Required)
+              TextFormField(
+                controller: _valueController,
+                decoration: const InputDecoration(
+                  labelText: 'Value *',
+                  hintText: 'e.g., A, B, C, D, E',
+                  helperText: 'Category identifier',
+                  prefixIcon: Icon(Icons.label),
+                ),
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Value is required';
+                  }
+                  return null;
+                },
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: AppTheme.spacingMedium),
+
+              // Description Field (Required)
+              TextFormField(
+                controller: _descriptionController,
+                decoration: const InputDecoration(
+                  labelText: 'Description *',
+                  hintText: 'e.g., Youth who are resident Watchers',
+                  helperText: 'Brief description of this category',
+                  prefixIcon: Icon(Icons.description),
+                ),
+                maxLines: 3,
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Description is required';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppTheme.spacingMedium),
+
+              // Preview
+              if (_valueController.text.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(AppTheme.spacingSmall),
+                  decoration: BoxDecoration(
+                    color: isGeneral
+                        ? Colors.grey.shade100
+                        : Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                    border: Border.all(
+                      color: isGeneral
+                          ? Colors.grey.shade400
+                          : Colors.blue.shade300,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isGeneral ? Icons.public : Icons.school,
+                        size: 20,
+                        color: isGeneral
+                            ? Colors.grey.shade700
+                            : Colors.blue.shade700,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isGeneral
+                                  ? 'General Category'
+                                  : 'School Category',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                            Text(
+                              _getPreviewTag(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isLoading ? null : _submit,
+          child: _isLoading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(isEditing ? 'Save' : 'Create'),
+        ),
+      ],
+    );
+  }
+
+  String _getPreviewTag() {
+    final prefix = _prefixController.text.trim();
+    final value = _valueController.text.trim();
+    if (prefix.isNotEmpty) {
+      return '$prefix. $value';
+    }
+    return value.isNotEmpty ? value : '(empty)';
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final repository = ref.read(categoryRepositoryProvider);
+      final prefix = _prefixController.text.trim();
+      final value = _valueController.text.trim();
+      final description = _descriptionController.text.trim();
+
+      if (isEditing) {
+        await repository.updateCategory(
+          categoryId: widget.category!.id,
+          prefix: prefix.isEmpty ? null : prefix,
+          value: value,
+          description: description,
+        );
+      } else {
+        await repository.createCategory(
+          prefix: prefix.isEmpty ? null : prefix,
+          value: value,
+          description: description,
+        );
+      }
+
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isEditing
+                  ? 'Category updated successfully'
+                  : 'Category created successfully',
+            ),
+            backgroundColor: Colors.green,
           ),
         );
-      },
-    );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 }

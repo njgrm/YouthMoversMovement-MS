@@ -4,6 +4,76 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../models/member.dart';
 
+/// Enum for sorting members by different fields.
+enum MemberSortField { firstName, lastName, school, createdAt, lastAttended }
+
+/// Enum for sort direction.
+enum SortDirection { ascending, descending }
+
+/// Model for member sorting options.
+class MemberSortOption {
+  final MemberSortField field;
+  final SortDirection direction;
+
+  const MemberSortOption({
+    this.field = MemberSortField.firstName,
+    this.direction = SortDirection.ascending,
+  });
+
+  MemberSortOption copyWith({
+    MemberSortField? field,
+    SortDirection? direction,
+  }) {
+    return MemberSortOption(
+      field: field ?? this.field,
+      direction: direction ?? this.direction,
+    );
+  }
+}
+
+/// Model for member filter options.
+class MemberFilterOption {
+  final String? generalCategoryId;
+  final String? schoolCategoryId;
+  final bool? showInactiveOnly;
+
+  const MemberFilterOption({
+    this.generalCategoryId,
+    this.schoolCategoryId,
+    this.showInactiveOnly,
+  });
+
+  bool get hasActiveFilters =>
+      generalCategoryId != null ||
+      schoolCategoryId != null ||
+      showInactiveOnly == true;
+
+  MemberFilterOption copyWith({
+    String? generalCategoryId,
+    String? schoolCategoryId,
+    bool? showInactiveOnly,
+    bool clearGeneralCategory = false,
+    bool clearSchoolCategory = false,
+    bool clearInactiveFilter = false,
+  }) {
+    return MemberFilterOption(
+      generalCategoryId: clearGeneralCategory
+          ? null
+          : (generalCategoryId ?? this.generalCategoryId),
+      schoolCategoryId: clearSchoolCategory
+          ? null
+          : (schoolCategoryId ?? this.schoolCategoryId),
+      showInactiveOnly: clearInactiveFilter
+          ? null
+          : (showInactiveOnly ?? this.showInactiveOnly),
+    );
+  }
+
+  MemberFilterOption clear() {
+    return const MemberFilterOption();
+  }
+}
+
 /// Repository for member operations.
 ///
 /// Members are data-only records (Youth) - they do not have login accounts.
@@ -85,7 +155,8 @@ class MemberRepository {
     required String firstName,
     required String lastName,
     String? school,
-    String? categoryId,
+    String? generalCategoryId,
+    String? schoolCategoryId,
     String? photoUrl,
   }) async {
     try {
@@ -93,7 +164,8 @@ class MemberRepository {
         'firstName': firstName,
         'lastName': lastName,
         'school': school,
-        'categoryId': categoryId,
+        'generalCategoryId': generalCategoryId,
+        'schoolCategoryId': schoolCategoryId,
         'photoUrl': photoUrl,
         'stats': null,
         'createdAt': FieldValue.serverTimestamp(),
@@ -111,16 +183,20 @@ class MemberRepository {
     required String firstName,
     required String lastName,
     String? school,
-    String? categoryId,
+    String? generalCategoryId,
+    String? schoolCategoryId,
     String? photoUrl,
+    bool? manualInactiveOverride,
   }) async {
     try {
       await _membersCollection.doc(memberId).update({
         'firstName': firstName,
         'lastName': lastName,
         'school': school,
-        'categoryId': categoryId,
+        'generalCategoryId': generalCategoryId,
+        'schoolCategoryId': schoolCategoryId,
         'photoUrl': photoUrl,
+        'manualInactiveOverride': manualInactiveOverride,
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (e) {
@@ -143,18 +219,20 @@ class MemberRepository {
     }
   }
 
-  /// Updates only the category of a member.
-  Future<void> updateMemberCategory({
+  /// Updates only the categories of a member.
+  Future<void> updateMemberCategories({
     required String memberId,
-    String? categoryId,
+    String? generalCategoryId,
+    String? schoolCategoryId,
   }) async {
     try {
       await _membersCollection.doc(memberId).update({
-        'categoryId': categoryId,
+        'generalCategoryId': generalCategoryId,
+        'schoolCategoryId': schoolCategoryId,
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (e) {
-      throw Exception('Failed to update member category: $e');
+      throw Exception('Failed to update member categories: $e');
     }
   }
 
@@ -168,13 +246,22 @@ class MemberRepository {
   }
 
   /// Gets the count of members in a specific category.
+  /// Checks both generalCategoryId and schoolCategoryId.
   Future<int> getMemberCountByCategory(String categoryId) async {
     try {
-      final snapshot = await _membersCollection
-          .where('categoryId', isEqualTo: categoryId)
+      // Count members with this as their general category
+      final generalSnapshot = await _membersCollection
+          .where('generalCategoryId', isEqualTo: categoryId)
           .count()
           .get();
-      return snapshot.count ?? 0;
+
+      // Count members with this as their school category
+      final schoolSnapshot = await _membersCollection
+          .where('schoolCategoryId', isEqualTo: categoryId)
+          .count()
+          .get();
+
+      return (generalSnapshot.count ?? 0) + (schoolSnapshot.count ?? 0);
     } catch (e) {
       throw Exception('Failed to get member count: $e');
     }
@@ -191,15 +278,114 @@ final membersProvider = StreamProvider<List<Member>>((ref) {
   return ref.watch(memberRepositoryProvider).streamMembers();
 });
 
+/// Provider for streaming active members (not long-term inactive).
+/// Used for attendance taking where we want to show only active youth.
+final activeMembersProvider = StreamProvider<List<Member>>((ref) {
+  return ref.watch(memberRepositoryProvider).streamMembers().map((members) {
+    return members.where((m) => !m.isLongTermInactive).toList();
+  });
+});
+
 /// Provider for the current search query.
 final memberSearchQueryProvider = StateProvider<String>((ref) {
   return '';
 });
 
-/// Provider for streaming members with search filter.
+/// Provider for current sort option (default: firstName ascending).
+final memberSortOptionProvider = StateProvider<MemberSortOption>((ref) {
+  return const MemberSortOption(
+    field: MemberSortField.firstName,
+    direction: SortDirection.ascending,
+  );
+});
+
+/// Provider for current filter options.
+final memberFilterOptionProvider = StateProvider<MemberFilterOption>((ref) {
+  return const MemberFilterOption();
+});
+
+/// Helper function to sort members.
+List<Member> _sortMembers(List<Member> members, MemberSortOption sortOption) {
+  final sorted = List<Member>.from(members);
+
+  sorted.sort((a, b) {
+    int comparison;
+    switch (sortOption.field) {
+      case MemberSortField.firstName:
+        comparison = a.firstName.toLowerCase().compareTo(
+          b.firstName.toLowerCase(),
+        );
+        break;
+      case MemberSortField.lastName:
+        comparison = a.lastName.toLowerCase().compareTo(
+          b.lastName.toLowerCase(),
+        );
+        break;
+      case MemberSortField.school:
+        final aSchool = a.school?.toLowerCase() ?? '';
+        final bSchool = b.school?.toLowerCase() ?? '';
+        comparison = aSchool.compareTo(bSchool);
+        break;
+      case MemberSortField.createdAt:
+        comparison = a.createdAt.compareTo(b.createdAt);
+        break;
+      case MemberSortField.lastAttended:
+        final aDate = a.lastAttended ?? DateTime(1970);
+        final bDate = b.lastAttended ?? DateTime(1970);
+        comparison = aDate.compareTo(bDate);
+        break;
+    }
+
+    return sortOption.direction == SortDirection.ascending
+        ? comparison
+        : -comparison;
+  });
+
+  return sorted;
+}
+
+/// Helper function to filter members.
+List<Member> _filterMembers(
+  List<Member> members,
+  MemberFilterOption filterOption,
+) {
+  return members.where((member) {
+    // Filter by general category
+    if (filterOption.generalCategoryId != null &&
+        member.generalCategoryId != filterOption.generalCategoryId) {
+      return false;
+    }
+
+    // Filter by school category
+    if (filterOption.schoolCategoryId != null &&
+        member.schoolCategoryId != filterOption.schoolCategoryId) {
+      return false;
+    }
+
+    // Filter by inactive status
+    if (filterOption.showInactiveOnly == true && !member.isLongTermInactive) {
+      return false;
+    }
+
+    return true;
+  }).toList();
+}
+
+/// Provider for streaming members with search, sort, and filter.
 final filteredMembersProvider = StreamProvider<List<Member>>((ref) {
   final query = ref.watch(memberSearchQueryProvider);
-  return ref.watch(memberRepositoryProvider).streamMembersWithSearch(query);
+  final sortOption = ref.watch(memberSortOptionProvider);
+  final filterOption = ref.watch(memberFilterOptionProvider);
+
+  return ref.watch(memberRepositoryProvider).streamMembersWithSearch(query).map(
+    (members) {
+      // Apply filters first
+      var result = _filterMembers(members, filterOption);
+      // Then apply sorting
+      result = _sortMembers(result, sortOption);
+      return result;
+    },
+  );
 });
 
 /// Provider for streaming a single member.

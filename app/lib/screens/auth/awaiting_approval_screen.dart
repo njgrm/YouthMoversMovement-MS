@@ -5,7 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../repositories/auth_repository.dart';
 
 /// Awaiting Approval Screen for YMM-MS.
-/// 
+///
 /// Displayed to users whose status is 'pending'.
 /// They must wait for an Admin to approve their account.
 class AwaitingApprovalScreen extends ConsumerWidget {
@@ -89,10 +89,13 @@ class AwaitingApprovalScreen extends ConsumerWidget {
                       const SizedBox(width: AppTheme.spacingSmall),
                       Text(
                         'Status: Pending Approval',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          color: AppTheme.warningColor.withValues(alpha: 0.9),
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              color: AppTheme.warningColor.withValues(
+                                alpha: 0.9,
+                              ),
+                              fontWeight: FontWeight.w600,
+                            ),
                       ),
                     ],
                   ),
@@ -119,9 +122,9 @@ class AwaitingApprovalScreen extends ConsumerWidget {
                 // Refresh hint
                 Text(
                   'The page will automatically update when approved',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppTheme.textLight,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: AppTheme.textLight),
                   textAlign: TextAlign.center,
                 ),
               ],
